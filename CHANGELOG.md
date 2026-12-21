@@ -1,5 +1,7 @@
 ## [0.9.1]
 - `RegistrationsController#destroy` (Wallet unregistering a pass) finds the device by its library identifier. It compared the identifier with `passkit_device_id`, which cast it to an integer (`"3a8f…"` → 3, `"a8f…"` → NULL), so a removed pass kept its registration and its device stayed on the pass's push list. Registrations left behind before this version stay until APNs reports their token as gone.
+- `show` and `destroy` treat every row with the device's identifier as that device. A device that registers several passes at once can land in more than one row (`find_or_create_by!` races itself), each holding some of its passes; `show` used to list only the passes of one row, so the others never updated on that device.
+- Removed the unused private `register_device`.
 
 ## [0.9.0]
 - APNs: a push that gets no answer no longer waits 60 s and is lost. It waits `apns_push_timeout` (default 10 s), closes the connection (a connection left idle can be cut on the way without either end noticing, and stayed in the pool for minutes) and goes once more over a new one. A socket error does the same.

@@ -99,6 +99,36 @@ class TestRegistrationsController < ActionDispatch::IntegrationTest
     assert_equal ["3a8f2c1d9e0b74c3"], kept.devices.map(&:identifier)
   end
 
+  # Two rows with the same identifier (a burst of registrations raced
+  # find_or_create_by!), each holding one pass: both passes belong to the device.
+  def test_show_lists_the_passes_of_every_copy_of_the_device
+    first_pass, second_pass = 2.times.map { new_pass }
+    first_pass.registrations.create!(device: raced_device("3a8f2c1d9e0b74c3"))
+    second_pass.registrations.create!(device: raced_device("3a8f2c1d9e0b74c3"))
+
+    get device_registrations_path(device_id: "3a8f2c1d9e0b74c3", pass_type_id: first_pass.pass_type_identifier)
+
+    assert_response :ok
+    assert_equal [first_pass, second_pass].map(&:serial_number).sort, JSON.parse(response.body)["serialNumbers"].sort
+  end
+
+  def test_show_for_an_unknown_device_is_not_found
+    get device_registrations_path(device_id: "3a8f2c1d9e0b74c3", pass_type_id: Passkit.configuration.pass_type_identifier)
+
+    assert_response :not_found
+  end
+
+  def test_destroy_deletes_the_registration_held_by_another_copy
+    pass = new_pass
+    raced_device("3a8f2c1d9e0b74c3")
+    pass.registrations.create!(device: raced_device("3a8f2c1d9e0b74c3"))
+
+    destroy_registration(pass, device_id: "3a8f2c1d9e0b74c3")
+
+    assert_response :ok
+    assert_equal 0, pass.registrations.count
+  end
+
   def test_destroy_for_an_unknown_device_deletes_nothing
     Passkit::Factory.create_pass(Passkit::ExampleStoreCard)
     pass = Passkit::Pass.first
@@ -111,6 +141,12 @@ class TestRegistrationsController < ActionDispatch::IntegrationTest
   end
 
   private
+
+  # The uniqueness validation does not stop two requests at once; skipping it here
+  # leaves the same rows the race leaves in production.
+  def raced_device(identifier)
+    Passkit::Device.new(identifier: identifier, push_token: "t").tap { |device| device.save!(validate: false) }
+  end
 
   def new_pass(pass_type_identifier: Passkit.configuration.pass_type_identifier)
     Passkit::Pass.create!(klass: "Passkit::ExampleStoreCard", serial_number: SecureRandom.uuid,
