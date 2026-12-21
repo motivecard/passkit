@@ -9,7 +9,8 @@ module Passkit
           device = Passkit::Device.find_or_create_by!(identifier: params[:device_id]) do |d|
             d.push_token = push_token
           end
-          @pass.registrations.find_or_create_by!(device: device)
+          registration = @pass.registrations.find_or_create_by!(device: device)
+          Passkit.notify(:registered, [@pass.id], reason: "device") if registration.previously_new_record?
           render json: {}, status: :created
         end
 
@@ -31,7 +32,8 @@ module Passkit
         # passkit_device_id it was cast to an integer ("3a8f..." -> 3, "a8f..." -> NULL),
         # so a removed pass kept its registration and the device stayed on its push list.
         def destroy
-          @pass.registrations.where(passkit_device_id: device_rows.select(:id)).delete_all
+          deleted = @pass.registrations.where(passkit_device_id: device_rows.select(:id)).delete_all
+          Passkit.notify(:unregistered, [@pass.id], reason: "device") if deleted.positive?
           render json: {}, status: :ok
         end
 

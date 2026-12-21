@@ -156,8 +156,11 @@ module Passkit
       # pushing to its token. Its next registration creates it again.
       def forget_device(device)
         Rails.logger.info "APNs: forgetting device #{device.identifier}, its push token is no longer valid"
-        Passkit::Registration.where(passkit_device_id: device.id).delete_all
+        registrations = Passkit::Registration.where(passkit_device_id: device.id)
+        pass_ids = registrations.distinct.pluck(:passkit_pass_id)
+        registrations.delete_all
         device.destroy
+        Passkit.notify(:unregistered, pass_ids, reason: "token_gone") if pass_ids.any?
       end
     end
   end

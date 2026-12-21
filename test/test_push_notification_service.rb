@@ -145,15 +145,20 @@ class TestPushNotificationService < ActiveSupport::TestCase
     pass.registrations.create!(device: alive)
     connection = FakeConnection.new({}, {"gone-token" => FakeResponse.new("410", {"reason" => "Unregistered"})})
 
-    reported = with_error_handler do
-      Apnotic::Connection.stub(:new, ->(*) { connection }) do
-        Passkit::PushNotificationService.notify_pass_update(pass)
+    events = []
+    callback = ->(name, _start, _finish, _id, payload) { events << [name, payload] }
+    reported = ActiveSupport::Notifications.subscribed(callback, /\.passkit\z/) do
+      with_error_handler do
+        Apnotic::Connection.stub(:new, ->(*) { connection }) do
+          Passkit::PushNotificationService.notify_pass_update(pass)
+        end
       end
     end
 
     assert_empty reported
     assert_equal ["alive"], pass.reload.devices.pluck(:identifier)
     refute Passkit::Device.exists?(identifier: "gone")
+    assert_equal [["unregistered.passkit", {pass_ids: [pass.id], reason: "token_gone"}]], events
   end
 
   def test_a_push_without_answer_reconnects_and_goes_again

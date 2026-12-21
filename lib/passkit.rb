@@ -25,6 +25,15 @@ module Passkit
     yield(configuration) if block_given?
   end
 
+  # Tells the app that passes gained or lost a device: `registered.passkit` when a device
+  # registers a pass, `unregistered.passkit` when Wallet unregisters it (reason "device") or
+  # APNs reports the device's token as gone (reason "token_gone"). The payload carries the
+  # pass ids, never the device identifier. Subscribe with ActiveSupport::Notifications; a
+  # subscriber that raises is the app's problem, so it should rescue its own errors.
+  def self.notify(event, pass_ids, reason:)
+    ActiveSupport::Notifications.instrument("#{event}.passkit", pass_ids: pass_ids, reason: reason)
+  end
+
   # Signing material of a pass type identifier, from the app's resolver.
   def self.signing_material_for(pass_type_identifier)
     resolver = configuration.signing_material_resolver
