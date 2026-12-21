@@ -14,7 +14,7 @@ module Passkit
         end
 
         def show
-          if @device.nil?
+          if @device_ids.empty?
             render json: {}, status: :not_found
             return
           end
@@ -27,8 +27,11 @@ module Passkit
           end
         end
 
+        # The URL carries the device library identifier, not our row id: compared with
+        # passkit_device_id it was cast to an integer ("3a8f..." -> 3, "a8f..." -> NULL),
+        # so a removed pass kept its registration and the device stayed on its push list.
         def destroy
-          @pass.registrations.where(passkit_device_id: params[:device_id]).delete_all
+          @pass.registrations.where(passkit_device_id: device_rows.select(:id)).delete_all
           render json: {}, status: :ok
         end
 
@@ -55,19 +58,19 @@ module Passkit
           render json: {}, status: :unauthorized unless @pass
         end
 
-        def load_device
-          @device = Passkit::Device.find_by(identifier: params[:device_id])
+        # A device that registers several passes at once can end up in more than one row
+        # with the same identifier (find_or_create_by! races itself), each holding some of
+        # its passes: every row counts as that device.
+        def device_rows
+          Passkit::Device.where(identifier: params[:device_id])
         end
 
-        def register_device
-          device = Passkit::Device.find_or_create_by!(identifier: params[:device_id]) do |d|
-            d.push_token = push_token
-          end
-          @pass.registrations.create!(device: device)
+        def load_device
+          @device_ids = device_rows.ids
         end
 
         def fetch_registered_passes
-          passes = @device.passes
+          passes = Pass.where(id: Registration.where(passkit_device_id: @device_ids).select(:passkit_pass_id))
           passes = passes.where(passkit_passes: {pass_type_identifier: pass_type_identifiers}) if Pass.column_names.include?("pass_type_identifier")
           if params[:passesUpdatedSince].present?
             passes = passes.where('passkit_passes.updated_at > ?', Time.zone.parse(params[:passesUpdatedSince]))
