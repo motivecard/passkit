@@ -129,6 +129,24 @@ class TestRegistrationsController < ActionDispatch::IntegrationTest
     assert_equal 0, pass.registrations.count
   end
 
+  def test_registering_a_pass_tells_the_app_once
+    pass = new_pass
+    events = capture_events { 2.times { register_pass(pass, device_id: "3a8f2c1d9e0b74c3") } }
+
+    assert_equal [["registered.passkit", {pass_ids: [pass.id], reason: "device"}]], events
+  end
+
+  def test_unregistering_a_pass_tells_the_app_when_something_was_deleted
+    pass = new_pass
+    register_pass(pass, device_id: "3a8f2c1d9e0b74c3")
+    events = capture_events do
+      destroy_registration(pass, device_id: "3a8f2c1d9e0b74c3")
+      destroy_registration(pass, device_id: "3a8f2c1d9e0b74c3")
+    end
+
+    assert_equal [["unregistered.passkit", {pass_ids: [pass.id], reason: "device"}]], events
+  end
+
   def test_destroy_for_an_unknown_device_deletes_nothing
     Passkit::Factory.create_pass(Passkit::ExampleStoreCard)
     pass = Passkit::Pass.first
@@ -141,6 +159,13 @@ class TestRegistrationsController < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def capture_events(&block)
+    events = []
+    callback = ->(name, _start, _finish, _id, payload) { events << [name, payload] }
+    ActiveSupport::Notifications.subscribed(callback, /\.passkit\z/, &block)
+    events
+  end
 
   # The uniqueness validation does not stop two requests at once; skipping it here
   # leaves the same rows the race leaves in production.
