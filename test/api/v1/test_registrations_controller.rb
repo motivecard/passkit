@@ -66,35 +66,76 @@ class TestRegistrationsController < ActionDispatch::IntegrationTest
     Passkit::Factory.create_pass(Passkit::ExampleStoreCard)
     pass = Passkit::Pass.first
     register_pass(pass)
-    destroy_registration(pass.registrations.first)
+    destroy_registration(pass)
+    assert_response :ok
     assert_equal 0, pass.devices.count
     assert_equal 0, Passkit::Registration.count
     assert_equal 1, Passkit::Pass.count
     assert_equal 1, Passkit::Device.count
   end
 
+  # Wallet sends its device library identifier, a hex string. Cast to an integer it
+  # used to name another row ("3a8f..." -> 3) or none, and nothing was deleted.
+  def test_destroy_finds_the_device_by_its_library_identifier
+    Passkit::Factory.create_pass(Passkit::ExampleStoreCard)
+    pass = Passkit::Pass.first
+    register_pass(pass, device_id: "a8f2c1d9e0b74c3e")
+    register_pass(pass, device_id: "3a8f2c1d9e0b74c3")
+
+    destroy_registration(pass, device_id: "a8f2c1d9e0b74c3e")
+
+    assert_response :ok
+    assert_equal ["3a8f2c1d9e0b74c3"], pass.devices.reload.map(&:identifier)
+  end
+
+  def test_destroy_keeps_the_other_passes_of_the_device
+    kept, removed = 2.times.map { new_pass }
+    register_pass(kept, device_id: "3a8f2c1d9e0b74c3")
+    register_pass(removed, device_id: "3a8f2c1d9e0b74c3")
+
+    destroy_registration(removed, device_id: "3a8f2c1d9e0b74c3")
+
+    assert_equal 0, removed.devices.count
+    assert_equal ["3a8f2c1d9e0b74c3"], kept.devices.map(&:identifier)
+  end
+
+  def test_destroy_for_an_unknown_device_deletes_nothing
+    Passkit::Factory.create_pass(Passkit::ExampleStoreCard)
+    pass = Passkit::Pass.first
+    register_pass(pass, device_id: "3a8f2c1d9e0b74c3")
+
+    destroy_registration(pass, device_id: "3")
+
+    assert_response :ok
+    assert_equal 1, Passkit::Registration.count
+  end
+
   private
 
-  def create_registered_pass(updated_at:, pass_type_identifier: Passkit.configuration.pass_type_identifier)
-    pass = Passkit::Pass.create!(klass: "Passkit::ExampleStoreCard", serial_number: SecureRandom.uuid,
+  def new_pass(pass_type_identifier: Passkit.configuration.pass_type_identifier)
+    Passkit::Pass.create!(klass: "Passkit::ExampleStoreCard", serial_number: SecureRandom.uuid,
       authentication_token: SecureRandom.hex, pass_type_identifier: pass_type_identifier)
+  end
+
+  def create_registered_pass(updated_at:, pass_type_identifier: Passkit.configuration.pass_type_identifier)
+    pass = new_pass(pass_type_identifier: pass_type_identifier)
     device = Passkit::Device.find_or_create_by!(identifier: "device-1") { |d| d.push_token = "token" }
     pass.registrations.create!(device: device)
     pass.update_columns(updated_at: updated_at)
     pass
   end
 
-  def register_pass(pass)
-    post device_register_path(device_id: 1, pass_type_id: pass.pass_type_identifier, serial_number: pass.serial_number),
+  def register_pass(pass, device_id: "1")
+    post device_register_path(device_id: device_id, pass_type_id: pass.pass_type_identifier, serial_number: pass.serial_number),
       params: {pushToken: "1234567890"}.to_json,
       headers: {"Authorization" => "ApplePass #{pass.authentication_token}"}
   end
 
-  def destroy_registration(registration)
-    delete device_unregister_path(device_id: registration.device.id,
-      pass_type_id: registration.pass.pass_type_identifier,
-      serial_number: registration.pass.serial_number),
+  def destroy_registration(pass, device_id: "1")
+    delete device_unregister_path(device_id: device_id,
+      pass_type_id: pass.pass_type_identifier,
+      serial_number: pass.serial_number),
       params: {}.to_json,
-      headers: {"Authorization" => "ApplePass #{registration.pass.authentication_token}"}
+      headers: {"Authorization" => "ApplePass #{pass.authentication_token}"}
   end
 end

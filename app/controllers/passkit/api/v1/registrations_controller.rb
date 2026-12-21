@@ -27,8 +27,12 @@ module Passkit
           end
         end
 
+        # The URL carries the device library identifier, not our row id: compared with
+        # passkit_device_id it was cast to an integer ("3a8f..." -> 3, "a8f..." -> NULL),
+        # so a removed pass kept its registration and the device stayed on its push list.
         def destroy
-          @pass.registrations.where(passkit_device_id: params[:device_id]).delete_all
+          device = Passkit::Device.find_by(identifier: params[:device_id])
+          @pass.registrations.where(device: device).delete_all if device
           render json: {}, status: :ok
         end
 
