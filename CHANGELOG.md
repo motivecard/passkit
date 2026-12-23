@@ -1,3 +1,6 @@
+## [0.10.1]
+- Allows rubyzip 3 (`>= 2.0`, `< 4`), which fixes GHSA-47m2-wp7j-p9vc (path traversal on extraction, fixed in 3.4.0). rubyzip 3 writes Zip64 extra fields by default; to keep the `.pkpass` files as they were with rubyzip 2, set `Zip.write_zip64_support = false` in an initializer.
+
 ## [0.10.0]
 - The engine tells the app when passes gain or lose a device, through `ActiveSupport::Notifications`: `registered.passkit` when a device registers a pass (only the first time), and `unregistered.passkit` when Wallet unregisters it (`reason: "device"`) or APNs reports the device's token as gone (`reason: "token_gone"`). The payload is `{pass_ids:, reason:}`, without device identifiers. `Passkit.notify` sends them; a subscriber should rescue its own errors, since an exception there reaches the request.
 
