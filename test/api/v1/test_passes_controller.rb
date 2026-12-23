@@ -40,8 +40,9 @@ class TestPassesController < ActionDispatch::IntegrationTest
     assert_equal 2, Passkit::Pass.count
     unzipped_passes = Zip::File.open_buffer(StringIO.new(response.body))
     assert_equal 2, unzipped_passes.size # the main zip file contains two passes
-    unzipped_pass =  Zip::File.open_buffer(unzipped_passes.first.zipfile)
     assert_includes unzipped_passes.first.name, '.pkpass'
+    unzipped_pass = Zip::File.open_buffer(StringIO.new(unzipped_passes.read(unzipped_passes.first)))
+    assert_includes unzipped_pass.map(&:name), "pass.json"
   end
 
   def test_create_signs_the_manifest_with_the_material_of_the_pass_type_identifier
