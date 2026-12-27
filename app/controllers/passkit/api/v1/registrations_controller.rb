@@ -6,9 +6,7 @@ module Passkit
         before_action :load_device, only: %i[show]
 
         def create
-          device = Passkit::Device.find_or_create_by!(identifier: params[:device_id]) do |d|
-            d.push_token = push_token
-          end
+          device = Passkit::Device.register!(params[:device_id], push_token: push_token)
           registration = @pass.registrations.find_or_create_by!(device: device)
           Passkit.notify(:registered, [@pass.id], reason: "device") if registration.previously_new_record?
           render json: {}, status: :created
@@ -60,9 +58,9 @@ module Passkit
           render json: {}, status: :unauthorized unless @pass
         end
 
-        # A device that registers several passes at once can end up in more than one row
-        # with the same identifier (find_or_create_by! races itself), each holding some of
-        # its passes: every row counts as that device.
+        # Before 0.10.2 a device that registered several passes at once could end up in more
+        # than one row with the same identifier, each holding some of its passes: every row
+        # counts as that device.
         def device_rows
           Passkit::Device.where(identifier: params[:device_id])
         end

@@ -1,3 +1,6 @@
+## [0.10.2]
+- `RegistrationsController#create`: a device that registers several passes at once gets a single row. The requests raced each other in `find_or_create_by!`: some inserted a second row, others failed the uniqueness validation and answered 500, leaving that pass unregistered. `Passkit::Device.register!` creates the row under a PostgreSQL advisory lock per device; other databases keep the previous behavior. No migration needed.
+
 ## [0.10.1]
 - Allows rubyzip 3 (`>= 2.0`, `< 4`), which fixes GHSA-47m2-wp7j-p9vc (path traversal on extraction, fixed in 3.4.0). rubyzip 3 writes Zip64 extra fields by default; to keep the `.pkpass` files as they were with rubyzip 2, set `Zip.write_zip64_support = false` in an initializer.
 
