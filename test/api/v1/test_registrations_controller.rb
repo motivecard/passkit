@@ -24,6 +24,31 @@ class TestRegistrationsController < ActionDispatch::IntegrationTest
     assert_equal 1, pass2.devices.count
   end
 
+  def test_a_known_device_keeps_a_single_row
+    2.times { register_pass(new_pass, device_id: "3a8f2c1d9e0b74c3") }
+
+    device = Passkit::Device.find_by!(identifier: "3a8f2c1d9e0b74c3")
+    assert_equal 1, Passkit::Device.count
+    assert_equal 2, device.passes.count
+    assert_equal "1234567890", device.push_token
+  end
+
+  # Another request creates the device between the first lookup and the lock. Inserted through
+  # the raw connection so the query cache does not notice, as with a request on another server.
+  def test_register_finds_the_device_created_while_waiting_for_the_lock
+    other_request = lambda do |identifier|
+      Passkit::Device.connection.raw_connection.execute(
+        "INSERT INTO passkit_devices (identifier, push_token, created_at, updated_at) VALUES (?, 't', '2026-12-26', '2026-12-26')", [identifier]
+      )
+    end
+
+    device = Passkit::Device.stub(:lock_identifier, other_request) do
+      Passkit::Device.cache { Passkit::Device.register!("3a8f2c1d9e0b74c3", push_token: "t") }
+    end
+
+    assert_equal [device.id], Passkit::Device.ids
+  end
+
   def test_show_returns_a_tag_that_does_not_list_the_same_pass_again
     pass = create_registered_pass(updated_at: Time.zone.parse("2026-10-05 00:11:50.654321"))
 
